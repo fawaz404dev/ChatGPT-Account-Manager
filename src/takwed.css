@@ -1,0 +1,184 @@
+.takwed-mark {
+  display: block;
+  flex: none;
+  inline-size: 100%;
+}
+.takwed-mark img { inline-size: 100%; block-size: auto; }
+.takwed-mark img[data-logo-mode="dark"], :root[data-theme="dark"] .takwed-mark img[data-logo-mode="light"] { display: none; }
+:root[data-theme="dark"] .takwed-mark img[data-logo-mode="dark"] { display: block; }
+
+footer .developer-credit {
+  flex: none;
+  min-block-size: 34px;
+  padding-inline-start: 10px;
+  border-inline-start: 1px solid var(--line);
+  color: var(--accent);
+}
+.developer-credit .takwed-mark { inline-size: 43px; }
+.developer-credit > span:last-child { white-space: nowrap; }
+
+.developer-about {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  inline-size: 100%;
+  min-block-size: 45px;
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--soft);
+  color: var(--accent);
+  text-align: start;
+}
+.developer-about:hover { border-color: var(--accent); }
+.developer-about .takwed-mark { inline-size: 66px; }
+.developer-about > svg:last-child { margin-inline-start: auto; }
+
+dialog.developer-dialog { width: min(628px, calc(100% - 26px)); }
+.developer-section {
+  --signature-light: #e5f4ee;
+  --signature-deep: #0b3540;
+}
+.developer-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 17px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  background:
+    radial-gradient(ellipse at var(--inline-end) 0%, color-mix(in srgb, var(--wash) 84%, var(--surface)), transparent 80%),
+    linear-gradient(135deg, var(--soft), var(--surface) 72%);
+}
+.developer-hero::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  inset-block-start: -112px;
+  inset-inline-end: -83px;
+  inline-size: 290px;
+  block-size: 290px;
+  border-radius: 50%;
+  background: repeating-radial-gradient(circle, transparent 0 13px, color-mix(in srgb, var(--accent) 13%, transparent) 14px 15px);
+  animation: developer-reveal var(--long) ease-out both;
+}
+.developer-intro { min-inline-size: 0; }
+.developer-role {
+  display: inline-block;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--accent);
+  background: var(--surface);
+  font-size: 11px;
+  font-weight: 700;
+}
+.developer-intro h3 {
+  margin-block: 8px 2px;
+  font-size: clamp(22px, 4vw, 29px);
+  font-weight: 700;
+  line-height: 1.27;
+}
+.developer-tagline { color: var(--accent); font-size: 14px; font-weight: 500; }
+.developer-signature {
+  display: grid;
+  place-items: center;
+  inline-size: clamp(126px, 26vw, 174px);
+  min-block-size: 82px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--signature-light);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--surface) 80%, transparent), 0 5px 17px var(--shade);
+}
+:root[data-theme="dark"] .developer-signature { background: var(--signature-deep); }
+.developer-section .developer-description {
+  margin-block: 14px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.developer-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  margin-block-end: 12px;
+}
+.developer-facts > div {
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.developer-facts dt {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.developer-facts dt svg { inline-size: 15px; block-size: 15px; color: var(--accent); }
+.developer-facts dd { margin-block-start: 3px; font-size: 13px; font-weight: 500; }
+.developer-contacts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.developer-contacts a {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas: "icon . arrow" "label label label";
+  align-items: center;
+  gap: 5px;
+  padding: 8px 10px;
+  min-inline-size: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--fg);
+  text-decoration: none;
+  transition: border-color var(--normal), background var(--normal), translate var(--fast);
+}
+.developer-contacts a:first-child { background: color-mix(in srgb, var(--soft) 64%, var(--surface)); }
+.developer-contacts a:hover { background: var(--soft); border-color: var(--accent); }
+.developer-contacts a:active { translate: 0 1px; }
+.developer-contacts a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.developer-contact-icon {
+  grid-area: icon;
+  display: grid;
+  place-items: center;
+  inline-size: 29px;
+  block-size: 29px;
+  border-radius: 7px;
+  color: var(--accent);
+  background: var(--soft);
+}
+.developer-contact-icon svg { inline-size: 15px; block-size: 15px; }
+.developer-contact-label { grid-area: label; display: grid; min-inline-size: 0; }
+.developer-contact-label strong { font-size: 12px; }
+.developer-contact-label bdi { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; user-select: text; }
+.developer-contacts a > svg:last-child { grid-area: arrow; inline-size: 13px; block-size: 13px; color: var(--accent); }
+.developer-section .danger { user-select: text; }
+.developer-rights {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-block-start: 9px;
+  padding-block-end: 9px;
+  border-block-end: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+@keyframes developer-reveal { from { opacity: .4; scale: .96; } }
+@media (max-width: 610px) {
+  .developer-credit > span:last-child { display: none; }
+}
+@media (max-width: 490px) {
+  .developer-hero { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 14px; }
+  .developer-signature { grid-row: 1; inline-size: 126px; min-block-size: 59px; }
+  .developer-contacts { grid-template-columns: minmax(0, 1fr); }
+  .developer-contacts a { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "icon label arrow"; column-gap: 9px; }
+  footer .developer-credit { padding-inline-start: 6px; }
+  .developer-credit .takwed-mark { inline-size: 35px; }
+}
+:root[data-motion="reduced"] .developer-contacts a:active { translate: none; }

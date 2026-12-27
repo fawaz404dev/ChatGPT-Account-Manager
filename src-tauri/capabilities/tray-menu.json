@@ -1,0 +1,5 @@
+{
+  "identifier": "tray-menu",
+  "windows": ["tray-menu"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "core:window:allow-hide"]
+}

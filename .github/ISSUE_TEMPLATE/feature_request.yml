@@ -1,0 +1,17 @@
+name: Feature request
+description: Suggest a feature or improvement
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: Current workflow
+      description: What are you trying to do, and where do you encounter friction?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed improvement
+      description: Describe the desired behavior and any relevant edge cases.
+    validations:
+      required: true

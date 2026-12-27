@@ -1,0 +1,28 @@
+name: Bug report
+description: Report a reproducible problem with ChatGPT Account Manager
+body:
+  - type: markdown
+    attributes:
+      value: Use synthetic data and redact any private paths or account information. See SECURITY.md for private reporting.
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Include manager, Windows and ChatGPT Desktop versions. Add language and theme for interface reports.
+      placeholder: "Manager 1.0.0, Windows 11 x64, ChatGPT Desktop 26.1218.6710.0, Arabic, Dark"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps
+      description: Include the starting state and whether ChatGPT was already running.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and actual results
+      description: Include the switch phase or fault code if relevant. Use a redacted screenshot if it helps.
+    validations:
+      required: true
