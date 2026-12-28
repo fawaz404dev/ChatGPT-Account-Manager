@@ -15,9 +15,9 @@ The browser tests cover registration, switching, quota errors, settings, account
 
 ## Optional Windows integration
 
-Native ignored tests may require the Store version indicated in the README, an interactive session or local databases. Read the selected test in **src-tauri/src/tests.rs** or **src-tauri/src/library.rs** before running it.
+Native ignored tests may require a compatible ChatGPT installation from Microsoft Store, an interactive session or local databases. Read the selected test in **src-tauri/src/tests.rs** or **src-tauri/src/library.rs** before running it.
 
-The **real_desktop** test opens real ChatGPT windows for disposable profiles and recycles its fixture profiles after the run.
+The **real_desktop** test opens real ChatGPT windows for disposable profiles. It verifies A → B → A, recognition after reopening the manager state, and release of the profile locks before recycling the fixtures. The 1.0.3 compatibility check passed with Store build **26.1218.14179.0**.
 
 ~~~powershell
 cargo test --locked --release --manifest-path src-tauri/Cargo.toml --bin chatgpt-account-manager real_desktop -- --ignored --nocapture

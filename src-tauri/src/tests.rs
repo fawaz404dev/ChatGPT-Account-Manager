@@ -101,7 +101,8 @@ fn command_uses_child_only_paths() {
     let (_tmp, mut db) = store();
     let id = db.add("A", "", 2).unwrap();
     let p = db.profile(id);
-    let cmd = desktop::launch_command(std::path::Path::new("alias"), &p);
+    let shared = crate::shared_library::root(&db.root);
+    let cmd = desktop::launch_command(std::path::Path::new("alias"), &p, Some(&shared));
     let env: std::collections::HashMap<_, _> = cmd.get_envs().collect();
     assert_eq!(
         env[std::ffi::OsStr::new("CODEX_HOME")],
@@ -110,6 +111,10 @@ fn command_uses_child_only_paths() {
     assert_eq!(
         env[std::ffi::OsStr::new("CODEX_ELECTRON_USER_DATA_PATH")],
         Some(p.electron.as_os_str())
+    );
+    assert_eq!(
+        env[std::ffi::OsStr::new("CODEX_SQLITE_HOME")],
+        Some(shared.as_os_str())
     );
     assert_eq!(
         cmd.get_args().next().unwrap().to_string_lossy(),
@@ -355,8 +360,12 @@ fn real_desktop() {
     // A real, independently issued launch with the same profile argument is
     // observable, but the production manager must not adopt or shut it down.
     let local = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap());
-    let mut external = crate::desktop::Desktop::detect(&local)
-        .launch(&profile)
+    let alias = local
+        .join("Microsoft/WindowsApps")
+        .join(crate::desktop::FAMILY)
+        .join("chatgpt-desktop.exe");
+    let mut external = crate::desktop::launch_command(&alias, &profile, None)
+        .spawn()
         .unwrap();
     let external_identity = crate::processes::Identity::from_child(&external).unwrap();
     let start = Instant::now();
@@ -443,18 +452,20 @@ fn observe_default() {
 }
 
 #[test]
-fn sharing_is_explicit_and_persistent() {
+fn new_accounts_remain_registered_after_restart() {
     let (_tmp, mut db) = store();
-    let a = db.add("Private", "", 1).unwrap();
-    let b = db.add("Other", "", 2).unwrap();
-    assert!(db.accounts().unwrap().0.iter().all(|x| !x.linked));
-    db.link(a, true).unwrap();
+    let a = db.add("One", "", 1).unwrap();
+    let b = db.add("Two", "", 2).unwrap();
     let root = db.root.clone();
     drop(db);
     let db = Store::open(root).unwrap();
-    let accounts = db.accounts().unwrap().0;
-    assert!(accounts.iter().any(|x| x.id == a && x.linked));
-    assert!(accounts.iter().any(|x| x.id == b && !x.linked));
-    db.link(a, false).unwrap();
-    assert!(db.accounts().unwrap().0.iter().all(|x| !x.linked));
+    assert_eq!(
+        db.accounts()
+            .unwrap()
+            .0
+            .iter()
+            .map(|p| p.id)
+            .collect::<Vec<_>>(),
+        [a, b]
+    );
 }

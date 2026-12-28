@@ -29,6 +29,7 @@ pub enum Fault {
     Recycle,
     Startup,
     Install,
+    Web,
     Tray,
     UsageBusy,
     UsageSignIn,
@@ -88,7 +89,6 @@ impl Default for Preferences {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Account {
-    pub linked: bool,
     pub id: Uuid,
     pub name: String,
     pub email: String,
@@ -204,6 +204,7 @@ pub enum Action {
         id: Uuid,
     },
     Install,
+    OpenWeb,
     Add {
         name: String,
         email: String,
@@ -216,12 +217,6 @@ pub enum Action {
         color: u8,
     },
     ChangeAvatar {
-        id: Uuid,
-    },
-    UnlinkLibrary {
-        id: Uuid,
-    },
-    ImportLibrary {
         id: Uuid,
     },
     Open {

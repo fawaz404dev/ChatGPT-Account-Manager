@@ -1,5 +1,5 @@
 use crate::{
-    desktop::{FAMILY, TESTED_VERSION},
+    desktop::{FAMILY, desktop_executable, package_root},
     model::{Fault, Result},
     profiles::Profile,
 };
@@ -18,9 +18,7 @@ use windows_sys::Win32::{
         ERROR_NO_MORE_FILES, ERROR_SUCCESS, FILETIME, GetLastError, HWND, INVALID_HANDLE_VALUE,
         LocalFree, WAIT_OBJECT_0, WAIT_TIMEOUT,
     },
-    Storage::Packaging::Appx::{
-        GetPackageFamilyName, GetPackageFullName, GetPackagePathByFullName,
-    },
+    Storage::Packaging::Appx::{GetPackageFamilyName, GetPackageFullName},
     System::{
         Diagnostics::ToolHelp::*,
         Threading::{
@@ -198,26 +196,15 @@ fn belongs_to_chatgpt(handle: &OwnedHandle) -> bool {
     {
         return false;
     }
-    let package = String::from_utf16_lossy(&full[..len as usize - 1]);
-    if package.split('_').nth(1) != Some(TESTED_VERSION) {
+    let Ok(root) = package_root(&full[..len as usize]) else {
         return false;
-    }
-    let mut root = [0u16; 1024];
-    let mut root_len = root.len() as u32;
-    if unsafe { GetPackagePathByFullName(full.as_ptr(), &mut root_len, root.as_mut_ptr()) }
-        != ERROR_SUCCESS
-        || root_len == 0
-    {
-        return false;
-    }
+    };
     let mut exe = [0u16; 1024];
     let mut exe_len = exe.len() as u32;
     if unsafe { QueryFullProcessImageNameW(raw, 0, exe.as_mut_ptr(), &mut exe_len) } == 0 {
         return false;
     }
-    let expected = PathBuf::from(String::from_utf16_lossy(&root[..root_len as usize - 1]))
-        .join("app")
-        .join("ChatGPT.exe");
+    let expected = desktop_executable(&root);
     expected
         .to_string_lossy()
         .eq_ignore_ascii_case(&String::from_utf16_lossy(&exe[..exe_len as usize]))

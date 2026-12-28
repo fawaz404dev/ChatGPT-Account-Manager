@@ -21,6 +21,20 @@ test('changing an avatar retries the image and targets only the chosen account',
   await expect(page.getByText('New avatar saved.')).toBeVisible()
 })
 
+test('a new profile uses the shared library and can open ChatGPT on the web', async ({page}) => {
+  await app(page, 2)
+  await page.getByRole('button', {name: 'Add New Account'}).click()
+  await page.getByRole('textbox', {name: 'Display name'}).fill('Studio')
+  await expect(page.getByRole('dialog')).toContainText('shared Codex library from its first launch')
+  await expect(page.getByRole('dialog').getByRole('checkbox')).toHaveCount(0)
+  await page.getByRole('button', {name: 'Add & Sign In'}).click()
+  await page.evaluate('window.finishSwitch()')
+  await page.getByRole('button', {name: 'Options for Studio'}).click()
+  await expect(page.getByRole('menuitem', {name: 'Shared Codex library'})).toBeVisible()
+  await page.getByRole('menuitem', {name: 'Open ChatGPT on the web'}).click()
+  expect(await page.evaluate('window.webOpened')).toBe(true)
+})
+
 test('Arabic switches the whole layout, card navigation, forms and the loaded font', async ({page}) => {
   await app(page, 2)
   const html = page.locator('html')
@@ -242,9 +256,9 @@ test('install and compatibility states', async ({ page }) => {
   await expect(page.getByText('Add Your First Account')).toBeVisible()
 })
 
-test('unverified desktop version blocks new launches', async ({ page }) => {
+test('an unrecognized package layout blocks new launches', async ({ page }) => {
   await app(page, 2, 'unsupported')
-  await expect(page.getByText(/hasn’t been verified/)).toBeVisible()
+  await expect(page.getByText(/layout could not be verified/)).toBeVisible()
   await expect(page.getByRole('button', { name: /Open Personal/ })).toBeDisabled()
   await expect(page.getByText('Add New Account')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Open Work/ })).toBeEnabled()
@@ -398,22 +412,16 @@ test('the app honors motion preference changes without hiding live values or dia
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
-test('linking local Codex history needs confirmation and can be disabled', async ({page}) => {
+test('each account describes the same shared Codex library', async ({page}) => {
   await app(page, 2)
   const options = page.getByRole('button', {name: 'Options for Work'})
-  const link = page.getByRole('menuitem', {name: 'Link Codex history'})
+  const link = page.getByRole('menuitem', {name: 'Shared Codex library'})
   await options.click()
   await link.click()
-  await expect(page.getByRole('dialog')).toContainText('private content')
-  await page.getByRole('button', {name: 'Not yet'}).click()
+  await expect(page.getByRole('dialog')).toContainText('Every managed account uses the same local Codex projects and saved conversations')
+  await page.getByRole('button', {name: 'Dismiss', exact: true}).click()
   await expect(page.getByRole('dialog')).toBeHidden()
-  await options.click()
-  await link.click()
-  await page.getByRole('button', {name: 'Link and reopen'}).click()
-  await expect(page.getByRole('dialog')).toBeHidden()
-  await options.click()
-  await page.getByRole('menuitem', {name: 'Stop sharing Codex history'}).click()
-  await options.click()
+  await page.getByRole('button', {name: 'Options for Personal'}).click()
   await expect(link).toBeVisible()
 })
 

@@ -14,7 +14,7 @@
 
 ![English dashboard in light mode with four demo account cards and three sample Codex usage readings](docs/screenshots/dashboard-en-light.png)
 
-ChatGPT Account Manager is an independent Windows utility by **TAKWED**. It launches the official ChatGPT Desktop app with a separate local profile for each entry. The manager keeps track of profiles, switching, and optional Codex history links. Sign-in, conversations, and account authentication remain in ChatGPT.
+ChatGPT Account Manager is an independent Windows utility by **TAKWED**. It launches the official ChatGPT Desktop app with separate sign-in profiles and one shared local Codex library.
 
 ## Contents
 
@@ -27,7 +27,7 @@ ChatGPT Account Manager is an independent Windows utility by **TAKWED**. It laun
 | Separate local profiles | Assigns each account its own Electron profile and Codex home using a stable internal ID. |
 | Account switching | Closes the active ChatGPT process when needed, waits for its resources to release, and verifies the selected window. |
 | Account organization | Supports labels, optional email labels, avatar changes, search, card reordering, archiving and restoration. |
-| Codex history linking | Opt-in local import of missing projects and conversations from the default Codex profile and other trusted linked profiles. |
+| Shared local Codex library | Every managed profile opens the same saved projects, conversations, and follow-up messages. |
 | Codex usage | Shows primary and secondary quota windows, reported credit balance, and the last successful refresh. |
 | Windows integration | Offers a tray menu, optional start at sign-in, and optional reopening of the last profile. |
 | Bilingual interface | Includes English LTR and Arabic RTL layouts, system/light/dark appearance, keyboard navigation and reduced motion. |
@@ -39,16 +39,20 @@ ChatGPT Account Manager is an independent Windows utility by **TAKWED**. It laun
 | Item | Requirement |
 | --- | --- |
 | Operating system | Windows 11 x64 |
-| ChatGPT | Microsoft Store ChatGPT Desktop, tested with package version **26.1218.6710.0** |
+| ChatGPT | Microsoft Store ChatGPT Desktop with the supported launcher and profile layout |
 | Windows components | WebView2 Runtime and an enabled ChatGPT app execution alias |
 | Installation scope | Current Windows user |
 
-An unverified ChatGPT Desktop version blocks new launches. This protects data and process assumptions when the Store app changes its implementation.
+The manager rediscovers the current user's Store package after updates. New
+launches require the expected desktop executable and family-specific alias.
+Before reporting an account as active, the manager verifies the owned process,
+its package path and an Electron lock in the selected profile. Changes to the
+launch or profile layout can still require an update to the manager.
 
 ### Install
 
 1. Install the [official ChatGPT Desktop app](https://chatgpt.com/download/) from the Microsoft Store.
-2. Open this repository’s **Releases** tab and look for **v1.0.0**. Use the x64 setup executable when release assets are available. The standalone executable requires WebView2 already installed. For a source-only checkout, follow [Build and test](#build-and-test).
+2. Open this repository’s **Releases** tab and choose the x64 setup executable from the latest release. The standalone executable requires WebView2 already installed. For a source-only checkout, follow [Build and test](#build-and-test).
 3. Check the published SHA-256 checksum of the file you received. The project’s local signing build uses Authenticode with an RFC 3161 timestamp and a self-signed certificate. Windows may show an untrusted publisher warning.
 4. Start the manager. To replace a development preview, save your work and close the manager before running setup. **1.0.0** is the first release and can replace higher-numbered local previews in place.
 
@@ -96,7 +100,7 @@ Select a card to open it. **Show** brings an already running managed profile bac
 
 1. **Prepare** validates the target profile, application package and Codex storage requirements.
 2. **Close** requests graceful shutdown when another session is active and waits for its process and locks.
-3. **Open** imports applicable history for a linked target, checks for another process, and launches the requested profile.
+3. **Open** prepares the shared library, checks for another process, and launches the requested profile.
 4. **Verify** confirms that the selected profile owns the expected window before marking it active.
 
 A newer account selection can supersede a queued target. If a close has already been requested, cancellation can stop the next launch while the previous app finishes exiting. The active indicator reflects verified process state. The last opened date is historical.
@@ -105,16 +109,13 @@ An unrecognized launch, a held profile lock or an unsupported app version preven
 
 ## Codex history and usage
 
-### Link history
+### Shared local Codex library
 
-1. Open Codex once in each intended profile so that the official app creates its local databases.
-2. In a profile’s account menu, choose **Link Codex history** and review the confirmation.
-3. Choose **Link and reopen**. Repeat only for profiles that you trust to hold shared copies.
-4. Use **Stop sharing Codex history** to stop future imports. Copies already present remain in those profiles.
+Every account uses `shared-codex` from its first managed launch. The first migration gives precedence to the last opened profile and imports missing projects and compatible conversation continuations. Earlier divergent copies remain in their original profiles. An ordinary switch opens the shared data directly. Every managed account can see the private local content saved in this library.
 
-Linking is local and opt-in. Missing project and conversation records may be imported from the default Codex home and other linked profiles. Duplicate projects can be matched by name and ordered roots. Missing history can be recovered when the applicable projection information supports it, and existing conflicting revisions are preserved. Source working directories and remote account permissions are unchanged by import.
+### Open ChatGPT on the web
 
-**Privacy impact:** linked profiles can contain local copies of conversations and workspace metadata from different accounts. Link only accounts with compatible data-handling requirements. This feature does not synchronize edits or deletions, merge divergent histories, transfer cloud projects or copy login sessions. Keep enough disk space for pre-import backups.
+Choose **Open ChatGPT on the web** from an account menu to open the official site in your default browser. Use the account and workspace selectors in ChatGPT to reach that history. Cloud Chat and Work conversations and projects belong to their ChatGPT account and workspace.
 
 ### Check quota and credits
 
@@ -150,6 +151,7 @@ The registry, optional email labels, managed profiles and diagnostics are stored
     electron\                  ChatGPT Desktop data for this profile
     codex\                     Local Codex data for this profile
     before-import-<UUID>\       Recovery snapshots created before an import
+  shared-codex\                Linked profiles' Codex catalog and transcripts
 ~~~
 
 ## Troubleshooting
@@ -161,6 +163,7 @@ The registry, optional email labels, managed profiles and diagnostics are stored
 | ChatGPT opens with a different identity | Check the destination window and finish sign-in there. Stored email labels do not select a cloud identity. |
 | History link is not ready | Open Codex in the intended profile, ensure source and destination databases exist, and verify that there is disk space for backups. |
 | Projects appear but some conversations do not | Check the relevant account, workspace and local database state. Imported local records may still be subject to app visibility and ownership rules. |
+| A Chat or Work conversation appears on the web only | Open **ChatGPT on the web** and select the corresponding account and workspace to continue the saved conversation. |
 | Quota is unavailable | Confirm the account inside ChatGPT and quit that instance before refreshing its usage. |
 | A profile was archived | Restore its card from **Settings → Removed accounts**. |
 

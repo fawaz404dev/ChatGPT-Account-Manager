@@ -49,8 +49,8 @@ export async function app(page: Page, count = 0, compatibility: Fault | null = n
         if (cmd === 'open_developer_link') { Object.assign(window, { developerLink: args.link }); return true }
         if (cmd !== 'dispatch') return false
         const action = args.action
+        if (action.type === 'openWeb') Object.assign(window, { webOpened: true })
         const record = 'id' in action ? snapshot.accounts.find(a => a.id === action.id) : undefined
-        if (record && (action.type === 'importLibrary' || action.type === 'unlinkLibrary')) record.linked = action.type === 'importLibrary'
         if (action.type === 'save') snapshot.preferences = action.preferences
         if (action.type === 'add') {
           snapshot.accounts.push({ ...action, id: 'new', avatarSeed: newAvatarSeed, status: 'launching', visible: false, setup: 'required', lastOpened: null, usage: null })

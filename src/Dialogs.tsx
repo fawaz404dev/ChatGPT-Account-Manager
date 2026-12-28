@@ -97,6 +97,7 @@ function Editor({ panel, close, send, state }: DialogProps) {
           </div>
         </fieldset>
       </>}
+      {!account && <p className="muted">{text.linkNewNote}</p>}
       <div className="actions">
         <button type="button" className="secondary" onClick={close}>{text.cancel}</button>
         <button className="primary" disabled={!name.trim() || saving}>
@@ -239,12 +240,6 @@ function DialogContent(props: DialogProps) {
     case 'library': return <Dialog title={text.library} close={close}>
       <div className="person"><Avatar account={panel.account} /><strong><bdi>{panel.account.name}</bdi></strong></div>
       <p>{text.libraryNote}</p>
-      <div className="actions">
-        <button className="secondary" data-initial onClick={close}>{text.notYet}</button>
-        <button className="primary" onClick={async () => {
-          if (await send({ type: 'importLibrary', id: panel.account.id })) close()
-        }}>{text.libraryOpen}</button>
-      </div>
     </Dialog>
     case 'confirm': return <Dialog title={text.confirmSignIn} close={close}>
       <div className="person"><Avatar account={panel.account} /><strong><bdi>{panel.account.name}</bdi></strong></div>

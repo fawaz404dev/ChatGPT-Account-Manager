@@ -202,21 +202,9 @@ impl Store {
         Profile::new(&self.root, id)
     }
 
-    pub fn link(&self, id: Uuid, enabled: bool) -> Result<()> {
-        self.db.execute(
-            if enabled {
-                "INSERT OR IGNORE INTO linked_profiles VALUES(?)"
-            } else {
-                "DELETE FROM linked_profiles WHERE id=?"
-            },
-            [id.to_string()],
-        )?;
-        Ok(())
-    }
-
     pub fn accounts(&self) -> Result<(Vec<Account>, Vec<Account>)> {
         let mut query = self.db.prepare(
-            "SELECT a.id,a.name,a.email,a.color,a.archived,a.opened,a.setup,u.sample,a.avatar_seed,EXISTS(SELECT 1 FROM linked_profiles WHERE id=a.id)
+            "SELECT a.id,a.name,a.email,a.color,a.archived,a.opened,a.setup,u.sample,a.avatar_seed
              FROM accounts a LEFT JOIN usage_samples u ON a.id=u.id ORDER BY a.position,a.id",
         )?;
         let mut rows = query.query([])?;
@@ -224,7 +212,6 @@ impl Store {
         let mut archived = vec![];
         while let Some(row) = rows.next()? {
             let account = Account {
-                linked: row.get(9)?,
                 id: parse_id(&row.get::<_, String>(0)?)?,
                 name: row.get(1)?,
                 email: row.get(2)?,
@@ -311,7 +298,8 @@ impl Store {
         if profile.base.try_exists().map_err(|_| Fault::Profile)? {
             return Err(Fault::Profile);
         }
-        self.db.execute(
+        let tx = self.db.transaction()?;
+        tx.execute(
             "INSERT INTO accounts(id,name,email,color,position,creating,avatar_seed)
             VALUES(?,?,?,?,(SELECT coalesce(max(position),0)+1 FROM accounts),1,?)",
             params![
@@ -322,6 +310,12 @@ impl Store {
                 Uuid::new_v4().to_string()
             ],
         )?;
+        // Keep the legacy table populated for installations rolling back to 1.0.4.
+        tx.execute(
+            "INSERT INTO linked_profiles(id) VALUES(?)",
+            [id.to_string()],
+        )?;
+        tx.commit()?;
         profile.create().map_err(|_| Fault::Registration)?;
         self.finish_creation(id).map_err(|_| Fault::Registration)?;
         Ok(id)
@@ -489,6 +483,11 @@ impl Store {
         )?;
         if archive {
             tx.execute("DELETE FROM linked_profiles WHERE id=?", [id.to_string()])?;
+        } else {
+            tx.execute(
+                "INSERT OR IGNORE INTO linked_profiles(id) VALUES(?)",
+                [id.to_string()],
+            )?;
         }
         tx.commit()?;
         Ok(())

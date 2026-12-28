@@ -58,7 +58,6 @@ impl Stage {
 
 pub struct Switch {
     pub imported: bool,
-    pub import: bool,
     pub target: Option<Uuid>,
     pub source: Option<Uuid>,
     pub queued: Option<Uuid>,
@@ -70,7 +69,6 @@ impl Switch {
     pub fn new(target: Option<Uuid>, source: Option<Uuid>) -> Self {
         Self {
             imported: false,
-            import: false,
             target,
             source,
             queued: None,
@@ -95,7 +93,6 @@ impl Switch {
     pub fn redirect(&mut self) -> bool {
         if let Some(id) = self.queued.take() {
             self.imported = false;
-            self.import = false;
             self.target = Some(id);
             self.stage = Stage::Validate;
             self.deadline = Instant::now() + Duration::from_secs(20);
@@ -117,7 +114,6 @@ impl Switch {
         }
         self.queued = None;
         self.target = None;
-        self.import = false;
         Ok(!matches!(
             self.stage,
             Stage::WaitExit { .. }

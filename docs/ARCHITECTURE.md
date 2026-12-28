@@ -22,27 +22,29 @@ flowchart LR
 | **src/SwitchActivity.tsx** | Shows phases supplied by the native worker |
 | **src-tauri/src/manager.rs** | Orchestrates observation, switching, imports and quota refresh |
 | **src-tauri/src/switching.rs** | Stores current stage, identity, deadline and latest queued target |
-| **src-tauri/src/processes.rs** | Observes the tested package, classifies command lines and tracks processes |
+| **src-tauri/src/desktop.rs** | Resolves the current ChatGPT Store package for the Windows user |
+| **src-tauri/src/processes.rs** | Verifies the package and executable of running processes, classifies command lines and tracks process identity |
 | **src-tauri/src/profiles.rs** | Validates controlled profile paths and checks locks |
 | **src-tauri/src/storage.rs** | Stores preferences, account metadata, owned launches and quota data in SQLite |
-| **src-tauri/src/library.rs** | Reads selected local Codex records and merges missing data into linked profiles |
+| **src-tauri/src/library.rs** | Migrates local Codex records into the shared library |
+| **src-tauri/src/shared_library.rs** | Attaches the shared catalog and transcripts to the selected linked profile |
 | **src-tauri/src/usage.rs** | Calls the official Codex app-server for quota data |
 
 The Rust worker serializes manager actions and publishes snapshots. Profile folders use UUIDs. Renames and reorders update registry metadata without using labels to construct paths.
 
 ## Ownership and switching
 
-1. Validate the destination and the tested Windows package.
+1. Validate the destination and resolve the currently registered main package by the official package family.
 2. Identify managed processes by PID and creation time and resolve their windows.
 3. Request graceful close when needed, check descendants and wait for profile release.
 4. Import applicable history, check for competing processes and launch the selected profile.
-5. Verify that the expected window belongs to the selected profile before marking it active.
+5. Verify the window, package executable, and exclusive Electron profile lock before marking the account active.
 
 A newer request may replace a queued destination. After close begins, the worker continues tracking the process before attempting a new launch. An unrecognized profile launch blocks the next launch. A verified window can still be hidden.
 
 ## Import boundaries
 
-The importer reads the default Codex home and linked profiles, checks expected schemas and destination locks, and snapshots the destination before a meaningful write. It can match projects by name and ordered roots, add missing rows, and repair compatible partial conversation history. Conflicting revisions are preserved.
+The importer reads registered profiles and the default Codex home, starting with the last opened profile when available. It validates the local schemas and snapshots the destination before migration. Each managed desktop launch requires both transcript directories to point to the shared library and the profile's `sqlite_home` to resolve to its database directory. The manager also sets `CODEX_SQLITE_HOME`. On close, it resolves transcript paths to the shared root, restores private directories and any temporary configuration change, and parks auxiliary SQLite databases in the profile. Each account keeps its Electron profile and Codex home for authentication. Durable markers cause a previously seen missing catalog or history database to block launch, leaving recovery files available.
 
 Staged rollout files and SQLite transactions reduce partial writes. Separate databases and the JSON mirror can still be interrupted between commits. The worker checks for a competing process during import and stops at checkpoints. A previously completed source can remain committed if a later source fails.
 

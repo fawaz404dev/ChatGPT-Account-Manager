@@ -3,8 +3,9 @@ use crate::{
     profiles::Profile,
 };
 use std::{
-    ffi::OsStr,
-    os::windows::ffi::OsStrExt,
+    ffi::{OsStr, OsString},
+    mem::size_of,
+    os::windows::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     ptr::{null, null_mut},
@@ -12,7 +13,9 @@ use std::{
 use windows_sys::{
     Win32::{
         Foundation::{ERROR_FILE_NOT_FOUND, ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS},
-        Storage::Packaging::Appx::{GetPackagePathByFullName, GetPackagesByPackageFamily},
+        Storage::Packaging::Appx::{
+            FindPackagesByPackageFamily, GetPackagePathByFullName, PACKAGE_FILTER_HEAD,
+        },
         System::Registry::*,
         UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
     },
@@ -20,13 +23,12 @@ use windows_sys::{
 };
 
 pub const FAMILY: &str = "OpenAI.Codex_2p2nqsd0c76g0";
-pub const TESTED_VERSION: &str = "26.1218.6710.0";
 
 pub struct Desktop {
     pub version: Option<String>,
     pub issue: Option<Fault>,
     alias: PathBuf,
-    package: Option<String>,
+    package_root: Option<PathBuf>,
 }
 
 fn wide(text: &OsStr) -> Vec<u16> {
@@ -35,47 +37,119 @@ fn wide(text: &OsStr) -> Vec<u16> {
 
 fn package_name() -> Result<String> {
     let family = wide(OsStr::new(FAMILY));
-    let (mut count, mut length) = (0, 0);
-    // The two calls size the buffers and then retrieve current-user registrations.
-    let code = unsafe {
-        GetPackagesByPackageFamily(
-            family.as_ptr(),
-            &mut count,
-            null_mut(),
-            &mut length,
-            null_mut(),
-        )
-    };
-    if code == ERROR_SUCCESS && count == 0 {
-        return Err(Fault::Missing);
-    }
-    if code != ERROR_INSUFFICIENT_BUFFER {
-        return Err(Fault::Discovery);
-    }
-    let mut entries = vec![null_mut(); count as usize];
-    let mut buffer = vec![0u16; length as usize];
-    let code = unsafe {
-        GetPackagesByPackageFamily(
-            family.as_ptr(),
-            &mut count,
-            entries.as_mut_ptr(),
-            &mut length,
-            buffer.as_mut_ptr(),
-        )
-    };
-    if code != ERROR_SUCCESS {
-        return Err(Fault::Discovery);
-    }
-    if count != 1 {
-        return Err(Fault::Unsupported);
-    }
-    let name = String::from_utf16_lossy(
-        &buffer[..buffer
+    // A Store transaction can change registrations between sizing and reading.
+    for _ in 0..3 {
+        let (mut count, mut length) = (0, 0);
+        let code = unsafe {
+            FindPackagesByPackageFamily(
+                family.as_ptr(),
+                PACKAGE_FILTER_HEAD,
+                &mut count,
+                null_mut(),
+                &mut length,
+                null_mut(),
+                null_mut(),
+            )
+        };
+        if code == ERROR_SUCCESS && count == 0 {
+            return Err(Fault::Missing);
+        }
+        if code != ERROR_INSUFFICIENT_BUFFER || count == 0 || length == 0 {
+            return Err(Fault::Discovery);
+        }
+        let mut entries = vec![null_mut(); count as usize];
+        let mut buffer = vec![0u16; length as usize];
+        let code = unsafe {
+            FindPackagesByPackageFamily(
+                family.as_ptr(),
+                PACKAGE_FILTER_HEAD,
+                &mut count,
+                entries.as_mut_ptr(),
+                &mut length,
+                buffer.as_mut_ptr(),
+                null_mut(),
+            )
+        };
+        if code == ERROR_INSUFFICIENT_BUFFER {
+            continue;
+        }
+        if code != ERROR_SUCCESS {
+            return Err(Fault::Discovery);
+        }
+        let names = entries
+            .get(..count as usize)
+            .ok_or(Fault::Discovery)?
             .iter()
-            .position(|v| *v == 0)
-            .ok_or(Fault::Discovery)?],
-    );
+            .map(|entry| {
+                let offset = ((*entry as usize)
+                    .checked_sub(buffer.as_ptr() as usize)
+                    .ok_or(Fault::Discovery)?)
+                    / size_of::<u16>();
+                let units = buffer.get(offset..).ok_or(Fault::Discovery)?;
+                let end = units
+                    .iter()
+                    .position(|unit| *unit == 0)
+                    .ok_or(Fault::Discovery)?;
+                String::from_utf16(&units[..end]).map_err(|_| Fault::Discovery)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        return newest_package(names);
+    }
+    Err(Fault::Discovery)
+}
+
+fn version_text(full_name: &str) -> Option<&str> {
+    full_name.split('_').nth(1)
+}
+
+fn newest_package(names: Vec<String>) -> Result<String> {
+    let mut versions = names
+        .into_iter()
+        .map(|name| {
+            let version = version_text(&name)
+                .ok_or(Fault::Discovery)?
+                .split('.')
+                .map(str::parse::<u16>)
+                .collect::<std::result::Result<Vec<_>, _>>()
+                .map_err(|_| Fault::Discovery)?;
+            let numbers: [u16; 4] = version.try_into().map_err(|_| Fault::Discovery)?;
+            Ok((numbers, name))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    versions.sort_unstable();
+    versions.dedup();
+    let (version, name) = versions.pop().ok_or(Fault::Missing)?;
+    if versions.last().is_some_and(|(other, _)| *other == version) {
+        return Err(Fault::Discovery);
+    }
     Ok(name)
+}
+
+pub fn package_root(full_name: &[u16]) -> Result<PathBuf> {
+    if full_name.last() != Some(&0) {
+        return Err(Fault::Discovery);
+    }
+    let mut size = 0;
+    if unsafe { GetPackagePathByFullName(full_name.as_ptr(), &mut size, null_mut()) }
+        != ERROR_INSUFFICIENT_BUFFER
+        || size == 0
+    {
+        return Err(Fault::Discovery);
+    }
+    let mut path = vec![0u16; size as usize];
+    if unsafe { GetPackagePathByFullName(full_name.as_ptr(), &mut size, path.as_mut_ptr()) }
+        != ERROR_SUCCESS
+        || size < 2
+    {
+        return Err(Fault::Discovery);
+    }
+    Ok(PathBuf::from(OsString::from_wide(
+        &path[..size as usize - 1],
+    )))
+}
+
+pub fn desktop_executable(root: &Path) -> PathBuf {
+    root.join("app").join("ChatGPT.exe")
 }
 
 impl Desktop {
@@ -89,28 +163,29 @@ impl Desktop {
         let version = result
             .as_ref()
             .ok()
-            .and_then(|name| name.split('_').nth(1))
+            .and_then(|name| version_text(name))
             .map(str::to_owned);
-        let issue = match (result.as_ref(), version.as_deref()) {
-            (Err(fault), _) => Some(*fault),
-            (Ok(_), Some(TESTED_VERSION)) if alias.is_file() => None,
-            (Ok(_), Some(TESTED_VERSION)) => Some(Fault::Alias),
-            (Ok(_), _) => Some(Fault::Unsupported),
+        let root = result.and_then(|name| package_root(&wide(OsStr::new(&name))));
+        let issue = match &root {
+            Err(fault) => Some(*fault),
+            Ok(path) if !desktop_executable(path).is_file() => Some(Fault::Unsupported),
+            Ok(_) if !alias.is_file() => Some(Fault::Alias),
+            Ok(_) => None,
         };
         Self {
             version,
             issue,
             alias,
-            package: result.ok(),
+            package_root: root.ok(),
         }
     }
 
-    pub fn launch(&self, profile: &Profile) -> Result<Child> {
+    pub fn launch(&self, profile: &Profile, shared_library: &Path) -> Result<Child> {
         if let Some(fault) = self.issue {
             return Err(fault);
         }
         profile.check()?;
-        launch_command(&self.alias, profile)
+        launch_command(&self.alias, profile, Some(shared_library))
             .spawn()
             .map_err(|_| Fault::Launch)
     }
@@ -119,31 +194,24 @@ impl Desktop {
         if let Some(fault) = self.issue {
             return Err(fault);
         }
-        let package = wide(OsStr::new(self.package.as_deref().ok_or(Fault::Discovery)?));
-        let mut size = 0;
-        if unsafe { GetPackagePathByFullName(package.as_ptr(), &mut size, null_mut()) }
-            != ERROR_INSUFFICIENT_BUFFER
-            || size == 0
-        {
-            return Err(Fault::UsageUnavailable);
-        }
-        let mut install = vec![0u16; size as usize];
-        if unsafe { GetPackagePathByFullName(package.as_ptr(), &mut size, install.as_mut_ptr()) }
-            != ERROR_SUCCESS
-            || size == 0
-        {
-            return Err(Fault::UsageUnavailable);
-        }
-        let path = PathBuf::from(String::from_utf16_lossy(&install[..size as usize - 1]))
+        let path = self
+            .package_root
+            .as_ref()
+            .ok_or(Fault::UsageUnavailable)?
             .join("app")
             .join("resources")
             .join("codex.exe");
         if !path.is_file() {
             return Err(Fault::UsageUnavailable);
         }
+        let usage_state = profile.base.join("usage-state");
+        crate::profiles::ensure_directory(&usage_state)?;
+        let sqlite = toml_edit::Value::from(usage_state.to_str().ok_or(Fault::UsageUnavailable)?);
         let mut command = profile_command(&path, profile);
         command
             .args(["app-server", "--stdio"])
+            .arg("-c")
+            .arg(format!("sqlite_home={sqlite}"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -178,8 +246,11 @@ fn profile_command(executable: &Path, profile: &Profile) -> Command {
     command
 }
 
-pub fn launch_command(alias: &Path, profile: &Profile) -> Command {
+pub fn launch_command(alias: &Path, profile: &Profile, shared_library: Option<&Path>) -> Command {
     let mut command = profile_command(alias, profile);
+    if let Some(directory) = shared_library {
+        command.env("CODEX_SQLITE_HOME", directory);
+    }
     let mut arg = std::ffi::OsString::from("--user-data-dir=");
     arg.push(&profile.electron);
     command
@@ -195,6 +266,12 @@ pub fn download() -> Result<()> {
     open_external(w!("https://chatgpt.com/download/"))
         .then_some(())
         .ok_or(Fault::Install)
+}
+
+pub fn open_chatgpt_web() -> Result<()> {
+    open_external(w!("https://chatgpt.com/"))
+        .then_some(())
+        .ok_or(Fault::Web)
 }
 
 #[derive(serde::Deserialize)]
@@ -272,4 +349,31 @@ pub fn startup(enable: bool) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod package_tests {
+    use super::*;
+
+    fn name(version: &str) -> String {
+        format!("OpenAI.Codex_{version}_x64__2p2nqsd0c76g0")
+    }
+
+    #[test]
+    fn accepts_newer_store_builds_and_orders_versions_numerically() {
+        let new = name("26.1218.14179.0");
+        let old = name("26.1218.6710.0");
+        assert_eq!(newest_package(vec![new.clone(), old]), Ok(new));
+        let future = name("27.1.1.0");
+        assert_eq!(newest_package(vec![future.clone()]), Ok(future));
+    }
+
+    #[test]
+    fn reports_missing_and_ambiguous_registrations() {
+        assert_eq!(newest_package(vec![]), Err(Fault::Missing));
+        assert_eq!(newest_package(vec![name("unknown")]), Err(Fault::Discovery));
+        let x64 = name("26.1218.14179.0");
+        let other_arch = x64.replace("_x64_", "_arm64_");
+        assert_eq!(newest_package(vec![x64, other_arch]), Err(Fault::Discovery));
+    }
 }

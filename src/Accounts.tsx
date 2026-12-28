@@ -100,9 +100,9 @@ function CardMenu({ menu, close, show, send, move, index, count, filtered, canOp
     <button role="menuitem" onClick={() => perform(() => show({ type: 'rename', account }))}><Pencil />{text.rename}</button>
     <button role="menuitem" onClick={() => perform(() => show({ type: 'edit', account }))}><SlidersHorizontal />{text.edit}</button>
     <button role="menuitem" onClick={() => perform(() => send({ type: 'changeAvatar', id: account.id }))}><Image />{text.changeAvatar}</button>
+    <button role="menuitem" onClick={() => perform(() => send({ type: 'openWeb' }))}><ExternalLink className="directional" />{text.openWeb}</button>
     {account.status === 'running' && <button role="menuitem" onClick={() => perform(() => send({ type: 'close', id: account.id }))}><XCircle />{text.quitChatGPT}</button>}
-    {account.linked && <button role="menuitem" onClick={() => perform(() => send({type: 'unlinkLibrary', id:account.id}))}><XCircle />{text.unlinkLibrary}</button>}
-    {!account.linked && account.lastOpened && canOpen && <button role="menuitem" onClick={() => perform(() => show({ type: 'library', account }))}><RefreshCw />{text.library}</button>}
+    <button role="menuitem" onClick={() => perform(() => show({ type: 'library', account }))}><RefreshCw />{text.library}</button>
     {account.lastOpened && account.setup !== 'loginRequired' && <button role="menuitem" onClick={() => perform(() => send({ type: 'requireSignIn', id: account.id }))}><RefreshCw />{text.markLogin}</button>}
     {!filtered && index > 0 && <button role="menuitem" onClick={() => perform(() => move(-1))}><ArrowLeft className="directional" />{text.earlier}</button>}
     {!filtered && index < count - 1 && <button role="menuitem" onClick={() => perform(() => move(1))}><ArrowRight className="directional" />{text.later}</button>}

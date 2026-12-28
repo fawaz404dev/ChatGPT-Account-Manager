@@ -9,6 +9,17 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
 };
 
+const ELECTRON_LOCKS: &[&str] = &[
+    "Default/Session Storage/LOCK",
+    "Default/Local Storage/leveldb/LOCK",
+    "Default/Partitions/codex-browser-app/Local Storage/leveldb/LOCK",
+];
+const CODEX_LOCKS: &[&str] = &[
+    "sqlite/codex.db",
+    "sqlite/codex.db-wal",
+    "sqlite/codex.db-shm",
+];
+
 pub struct Profile {
     pub base: PathBuf,
     pub electron: PathBuf,
@@ -135,18 +146,19 @@ impl Profile {
 
     pub fn released(&self) -> Result<bool> {
         self.check()?;
-        // These are Chromium lock files. Opening with an exclusive share mode tests
-        // access without reading, writing or creating any file in the profile.
-        let default = self.electron.join("Default");
-        let files = [
-            default.join("Session Storage/LOCK"),
-            default.join("Local Storage/leveldb/LOCK"),
-            default.join("Partitions/codex-browser-app/Local Storage/leveldb/LOCK"),
-            self.codex.join("sqlite/codex.db"),
-            self.codex.join("sqlite/codex.db-wal"),
-            self.codex.join("sqlite/codex.db-shm"),
-        ];
+        Ok(Self::locks_released(&self.electron, ELECTRON_LOCKS)?
+            && Self::locks_released(&self.codex, CODEX_LOCKS)?)
+    }
+
+    pub fn electron_locked(&self) -> Result<bool> {
+        self.check()?;
+        Ok(!Self::locks_released(&self.electron, ELECTRON_LOCKS)?)
+    }
+
+    fn locks_released(root: &Path, files: &[&str]) -> Result<bool> {
+        // Exclusive sharing probes the lock without reading or writing its contents.
         for lock in files {
+            let lock = root.join(lock);
             if !lock.try_exists().map_err(|_| Fault::Profile)? {
                 continue;
             }
@@ -174,6 +186,15 @@ impl Profile {
                 let entry = entry.map_err(|_| Fault::Profile)?;
                 let meta = entry.metadata().map_err(|_| Fault::Profile)?;
                 if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                    if dir == self.codex
+                        && crate::shared_library::is_managed_link(
+                            self.base.parent().unwrap().parent().unwrap(),
+                            &self.codex,
+                            &entry.path(),
+                        )?
+                    {
+                        continue;
+                    }
                     if meta.file_attributes() & FILE_ATTRIBUTE_DIRECTORY == 0
                         || entry.file_name() != "latest"
                         || !dir.starts_with(self.codex.join("plugins").join("cache"))
@@ -203,6 +224,7 @@ impl Profile {
         if !self.released()? {
             return Err(Fault::ProfileLocked);
         }
+        crate::shared_library::detach(self.base.parent().unwrap().parent().unwrap(), self)?;
         trash::delete(&self.base).map_err(|_| Fault::Recycle)?;
         if self.base.try_exists().map_err(|_| Fault::Recycle)? {
             return Err(Fault::Recycle);

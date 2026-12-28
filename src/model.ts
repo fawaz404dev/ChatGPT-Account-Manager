@@ -33,7 +33,6 @@ export type UsageSample = {
   credits: { balance: string | null; hasCredits: boolean | null; unlimited: boolean } | null
 }
 export type Account = {
-  linked?: boolean
   id: string
   name: string
   email: string
@@ -61,10 +60,10 @@ export type Snapshot = {
   usageFailures: Record<string, Fault>
 }
 export type Action =
-  | { type: 'sync' | 'check' | 'install' | 'cancelSwitch' | 'retrySwitch' }
+  | { type: 'sync' | 'check' | 'install' | 'cancelSwitch' | 'retrySwitch' | 'openWeb' }
   | { type: 'add'; name: string; email: string; color: number }
   | { type: 'edit'; id: string; name: string; email: string; color: number }
-  | { type: 'unlinkLibrary' | 'importLibrary' | 'open' | 'close' | 'archive' | 'restore' | 'confirmSignIn' | 'requireSignIn' | 'refreshUsage' | 'changeAvatar'; id: string }
+  | { type: 'open' | 'close' | 'archive' | 'restore' | 'confirmSignIn' | 'requireSignIn' | 'refreshUsage' | 'changeAvatar'; id: string }
   | { type: 'delete'; id: string; confirmed: true }
   | { type: 'reorder'; ids: string[] }
   | { type: 'save'; preferences: Preferences }

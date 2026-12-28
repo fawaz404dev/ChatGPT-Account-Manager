@@ -24,7 +24,6 @@ pub struct Manager {
     scanner: Scanner,
     running: Running,
     operation: Option<Switch>,
-    retry_link: bool,
     pending_usage: Option<UsageRead>,
     usage_schedule: usage::Schedule,
     desktop: Desktop,
@@ -82,7 +81,6 @@ impl Manager {
             scanner: Scanner::default(),
             running: Running::new(),
             operation: None,
-            retry_link: false,
             pending_usage: None,
             usage_schedule,
             state: Snapshot {
@@ -184,11 +182,13 @@ impl Manager {
         let unverified_target = self.operation.as_ref().is_some_and(|op| {
             op.target == Some(id) && matches!(op.stage, Stage::WaitWindow { .. } | Stage::Verify(_))
         });
+        let profile = self.store.profile(id);
         (instance.has_window()
             && !unverified_target
             && self.state.accounts.iter().any(|account| account.id == id)
             && self.store.owner(id).ok().flatten() == Some(instance.identity)
-            && self.store.profile(id).initialized())
+            && profile.initialized()
+            && profile.electron_locked().unwrap_or(false))
         .then_some(id)
     }
 
@@ -256,58 +256,34 @@ impl Manager {
             op.choose(id);
         } else {
             self.state.failed_target = None;
-            self.retry_link = false;
             self.operation = Some(Switch::new(Some(id), None));
         }
         Ok(())
     }
 
-    fn library_sources(&self, id: Uuid) -> Result<Vec<PathBuf>> {
-        let home =
-            PathBuf::from(std::env::var_os("USERPROFILE").ok_or(Fault::Library)?).join(".codex");
-        let mut sources = vec![home];
-        sources.extend(
-            self.state
-                .accounts
-                .iter()
-                .filter(|account| account.linked && account.id != id)
-                .map(|account| self.store.profile(account.id).codex),
-        );
-        Ok(sources)
+    fn library_members(&self) -> Vec<crate::profiles::Profile> {
+        let mut sources: Vec<_> = self
+            .state
+            .accounts
+            .iter()
+            .map(|account| self.store.profile(account.id))
+            .collect();
+        if let Some(last) = self.state.last_opened {
+            let prior = self.store.profile(last).codex;
+            if let Some(position) = sources.iter().position(|profile| profile.codex == prior) {
+                sources[..=position].rotate_right(1);
+            }
+        }
+        sources
     }
 
     fn preflight_library(&self, id: Uuid) -> Result<()> {
-        crate::library::check_storage(&self.store.profile(id).codex)?;
-        for source in self.library_sources(id)? {
-            crate::library::check_storage(&source)?;
-        }
-        Ok(())
-    }
-
-    fn begin_library(&mut self, id: Uuid) -> Result<()> {
-        self.active(id)?;
-        if let Some(fault) = self.desktop.issue.or(self.state.error) {
-            return Err(fault);
-        }
-        self.preflight_library(id)?;
-        self.begin(id)?;
-        if let Some(op) = &mut self.operation {
-            op.import = true;
-        }
-        Ok(())
+        crate::shared_library::preflight(&self.store.root, &self.store.profile(id))
     }
 
     fn advance(&mut self, op: &mut Switch) -> Result<bool> {
         let now = Instant::now();
-        if self.pending_usage.as_ref().is_some_and(|read| {
-            Some(read.id) == op.target
-                || Some(read.id) == op.queued
-                || self
-                    .state
-                    .accounts
-                    .iter()
-                    .any(|a| a.id == read.id && a.linked)
-        }) {
+        if self.pending_usage.is_some() {
             op.deadline = op.deadline.max(now + Duration::from_secs(20));
             return Ok(false);
         }
@@ -339,12 +315,7 @@ impl Manager {
                 op.redirect();
                 if let Some(id) = op.target {
                     self.validate_target(id)?;
-                    let reusing_window = self.running.contains_key(&id) && !op.import;
-                    if !reusing_window
-                        && (op.import || self.state.accounts.iter().any(|a| a.id == id && a.linked))
-                    {
-                        self.preflight_library(id)?;
-                    }
+                    self.preflight_library(id)?;
                     if let Some(identity) = self.scanner.original {
                         op.stage = Stage::Original(identity, shutdown::request(identity)?);
                         return Ok(false);
@@ -354,7 +325,9 @@ impl Manager {
                     }
                 }
                 if let Some((&id, current)) = self.running.iter().next() {
-                    if op.target == Some(id) && !op.import {
+                    if op.target == Some(id)
+                        && crate::shared_library::ready(&self.store.root, &self.store.profile(id))?
+                    {
                         current.focus()?;
                         op.stage = Stage::Verify(current.identity);
                     } else {
@@ -458,6 +431,7 @@ impl Manager {
                     if !self.released(source)? {
                         return Ok(false);
                     }
+                    crate::shared_library::detach(&self.store.root, &self.store.profile(source))?;
                     self.store.clear_launch(source)?;
                     op.source = None;
                 }
@@ -482,12 +456,6 @@ impl Manager {
             },
             Stage::FinishImport(result) => {
                 (*result)?;
-                if op.import {
-                    self.store.link(op.target.ok_or(Fault::Stale)?, true)?;
-                    self.reload()?;
-                    self.store.backup()?;
-                    op.import = false;
-                }
                 op.imported = true;
                 op.stage = Stage::Launch;
             }
@@ -507,37 +475,41 @@ impl Manager {
                     self.store.clear_launch(id)?;
                 }
                 self.validate_target(id)?;
-                if !op.imported
-                    && (op.import || self.state.accounts.iter().any(|a| a.id == id && a.linked))
-                {
-                    for a in self
+                let shared = crate::shared_library::root(&self.store.root);
+                if !op.imported {
+                    let all = self
                         .state
                         .accounts
                         .iter()
-                        .filter(|a| a.linked && a.id != id)
-                    {
-                        if !self.released(a.id)? {
-                            return Err(Fault::ProfileLocked);
-                        }
-                    }
-                    let sources = self.library_sources(id)?;
-                    let profile = self.store.profile(id);
+                        .chain(&self.state.archived)
+                        .map(|account| self.store.profile(account.id))
+                        .collect::<Vec<_>>();
+                    let members = self.library_members();
+                    let target = self.store.profile(id);
+                    let default_home = std::env::var_os("USERPROFILE")
+                        .map(|home| PathBuf::from(home).join(".codex"));
+                    let root = self.store.root.clone();
                     let (tx, rx) = std::sync::mpsc::channel();
                     let interrupted = Arc::new(AtomicBool::new(false));
                     let worker_interrupted = Arc::clone(&interrupted);
                     std::thread::Builder::new()
                         .name("library".into())
                         .spawn(move || {
-                            let check = |_| {
+                            let check = || {
                                 if worker_interrupted.load(Ordering::Acquire) {
                                     Err(Fault::Changed)
                                 } else {
                                     Ok(())
                                 }
                             };
-                            let result = sources
-                                .iter()
-                                .try_for_each(|dir| crate::library::import(dir, &profile, check));
+                            let result = crate::shared_library::prepare(
+                                &root,
+                                default_home.as_deref(),
+                                &members,
+                                &all,
+                                Some(&target),
+                                check,
+                            );
                             let _ = tx.send(result.map_err(|fault| match fault {
                                 Fault::Changed | Fault::ProfileLocked => fault,
                                 _ => Fault::Library,
@@ -552,7 +524,9 @@ impl Manager {
                 if self.original_open() || !self.running.is_empty() || self.scanner.any_children() {
                     return Err(Fault::Changed);
                 }
-                let child = self.desktop.launch(&self.store.profile(id))?;
+                let profile = self.store.profile(id);
+                crate::shared_library::confirm(&self.store.root, &profile)?;
+                let child = self.desktop.launch(&profile, &shared)?;
                 let identity = Identity::from_child(&child)?;
                 self.store.record_launch(id, identity)?;
                 op.deadline = now + Duration::from_secs(35);
@@ -570,7 +544,7 @@ impl Manager {
                     .instance(id, *identity)?
                     .is_some_and(|w| w.has_window() && w.visible)
                     && self.store.profile(id).initialized()
-                    && !self.store.profile(id).released()?
+                    && self.store.profile(id).electron_locked()?
                 {
                     op.stage = Stage::Verify(*identity);
                 }
@@ -579,11 +553,12 @@ impl Manager {
                 let id = op.target.ok_or(Fault::Stale)?;
                 let profile = self.store.profile(id);
                 profile.check()?;
+                crate::shared_library::confirm(&self.store.root, &profile)?;
                 if !self
                     .instance(id, *identity)?
                     .is_some_and(|w| w.has_window() && w.visible)
                     || !profile.initialized()
-                    || profile.released()?
+                    || !profile.electron_locked()?
                     || self.original_open()
                     || self.running.len() != 1
                 {
@@ -667,7 +642,6 @@ impl Manager {
                         &format!("Switch {:?} Failed {fault:?}", op.stage.phase()),
                     );
                     self.state.failed_target = op.queued.or(op.target);
-                    self.retry_link = op.import && op.queued.is_none() && op.target.is_some();
                     if !faults.contains(&fault) {
                         faults.push(fault);
                     }
@@ -689,6 +663,7 @@ impl Manager {
         }
         let profile = self.store.profile(id);
         profile.validate_access()?;
+        crate::shared_library::detach(&self.store.root, &profile)?;
         let receiver = usage::start(self.desktop.usage_command(&profile)?)?;
         self.pending_usage = Some(UsageRead {
             id,
@@ -844,6 +819,10 @@ impl Manager {
                 desktop::download()?;
                 return Ok(None);
             }
+            Action::OpenWeb => {
+                desktop::open_chatgpt_web()?;
+                return Ok(None);
+            }
             Action::Add { name, email, color } => {
                 validate(&name, &email, color)?;
                 if let Some(fault) = self.desktop.issue.or(self.state.error) {
@@ -855,24 +834,9 @@ impl Manager {
                 self.operation = Some(op);
                 return Ok(None);
             }
-            Action::UnlinkLibrary { id } => {
-                self.active(id)?;
-                self.store.link(id, false)?;
-                self.reload()?;
-                self.store.backup()?;
-                return Ok(None);
-            }
-            Action::ImportLibrary { id } => {
-                self.begin_library(id)?;
-                return Ok(None);
-            }
             Action::RetrySwitch => {
                 let id = self.state.failed_target.ok_or(Fault::Stale)?;
-                if self.retry_link {
-                    self.begin_library(id)?;
-                } else {
-                    self.begin(id)?;
-                }
+                self.begin(id)?;
                 return Ok(None);
             }
             Action::Open { id } => {
@@ -934,6 +898,7 @@ impl Manager {
                 return Ok(None);
             }
             Action::Archive { id } => {
+                self.active(id)?;
                 self.observe()?;
                 if self.running.contains_key(&id)
                     || self.scanner.has_children(id)
@@ -946,6 +911,8 @@ impl Manager {
                 {
                     return Err(Fault::Busy);
                 }
+                let profile = self.store.profile(id);
+                crate::shared_library::detach(&self.store.root, &profile)?;
                 self.store.archive(id, true)?;
                 Notice::Removed
             }
@@ -982,7 +949,7 @@ impl Manager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
+    use std::{fs, os::windows::fs::OpenOptionsExt};
 
     #[test]
     fn active_account_tracks_the_owned_hidden_process_instead_of_history() {
@@ -996,6 +963,12 @@ mod tests {
         fs::create_dir_all(profile.electron.join("Default/Local Storage")).unwrap();
         fs::create_dir_all(profile.electron.join("Default/Session Storage")).unwrap();
         fs::create_dir_all(profile.codex.join("sqlite")).unwrap();
+        let lock = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .share_mode(0)
+            .open(profile.electron.join("Default/Session Storage/LOCK"))
+            .unwrap();
         drop(store);
 
         let mut manager = Manager::at(directory.path().to_path_buf(), root).unwrap();
@@ -1013,7 +986,7 @@ mod tests {
         assert!(!manager.state.accounts[0].visible);
         assert_eq!(manager.state.accounts[0].status, Status::Running);
 
-        manager.running.clear();
+        drop(lock);
         manager.update_status();
         assert_eq!(manager.state.selected, None);
     }

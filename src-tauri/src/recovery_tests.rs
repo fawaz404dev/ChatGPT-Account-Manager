@@ -286,7 +286,7 @@ fn switch_requests_cancel_and_keep_latest_without_spawning() {
         manager.execute(Action::Add {
             name: "Late".into(),
             email: String::new(),
-            color: 1
+            color: 1,
         }),
         Err(Fault::Busy)
     ));
@@ -359,15 +359,13 @@ fn deadline_and_cancel_do_not_leave_loading() {
 }
 
 #[test]
-fn archiving_and_unlinking_commit_together() {
+fn archiving_clears_selection_and_can_be_reversed() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(dir.path().join("Archive")).unwrap();
     let id = store.add("Linked", "", 1).unwrap();
-    store.link(id, true).unwrap();
     store.select(id).unwrap();
     store.archive(id, true).unwrap();
-    assert!(!store.accounts().unwrap().1[0].linked);
     assert_eq!(store.settings().unwrap().1, None);
     store.archive(id, false).unwrap();
-    assert!(!store.accounts().unwrap().0[0].linked);
+    assert_eq!(store.accounts().unwrap().0[0].id, id);
 }

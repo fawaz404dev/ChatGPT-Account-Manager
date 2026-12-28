@@ -6,6 +6,7 @@ mod manager;
 mod model;
 mod processes;
 mod profiles;
+mod shared_library;
 mod shutdown;
 mod storage;
 mod switching;
